@@ -114,6 +114,14 @@ class GameState:
 
 IRREVERSIBLE = {"update_hp", "use_spell_slot"}
 
+# Variant "searchfirst" (N2b / N3b), added after reading the N2 errors: the only change
+# is this tool description, which tells the model when it must search.
+SEARCH_FIRST_DESCRIPTION = (
+    "Search the D&D 5e System Reference Document (SRD 5.1). Returns numbered passages to cite as [n]. "
+    "Call this tool BEFORE answering any question about rules, conditions, spells, monsters (AC, hit points), "
+    "items or class features, and also to look up a monster's statistics before an attack. "
+    "Never answer a rules question from memory: if the search finds nothing relevant, say \"I don't know\".")
+
 # JSON schemas sent to the model (Ollama / OpenAI tool format).
 SCHEMAS = [
     {"type": "function", "function": {

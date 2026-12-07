@@ -9,7 +9,9 @@ import json
 
 from . import config, llm
 from .retrieval import get_retriever
-from .tools import GameState, IRREVERSIBLE, SCHEMAS
+import copy
+
+from .tools import GameState, IRREVERSIBLE, SCHEMAS, SEARCH_FIRST_DESCRIPTION
 
 SYSTEM_PROMPT = """You are a rules assistant for a Dungeons & Dragons 5th edition game master.
 The reference is the System Reference Document 5.1 (SRD), the free subset of the D&D 5e rules.
@@ -66,7 +68,8 @@ def _always_yes(_description):
     return True
 
 
-def agent(question, seed, rerank=False, confirm=_always_yes, on_step=None, **_):
+def agent(question, seed, rerank=False, confirm=_always_yes, on_step=None, search_first=False,
+          initial_search=False, **_):
     """Hand-written agent loop: the model asks for tools, we run them and feed the
     results back, until it answers in plain text or MAX_STEPS is reached.
 
@@ -78,6 +81,18 @@ def agent(question, seed, rerank=False, confirm=_always_yes, on_step=None, **_):
     cited = {}          # passage number -> passage, numbered across all searches
     trace = []
     msgs = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": question}]
+    schemas = SCHEMAS
+    if search_first:
+        schemas = copy.deepcopy(SCHEMAS)
+        schemas[0]["function"]["description"] = SEARCH_FIRST_DESCRIPTION
+
+    if initial_search:
+        # variant "context" (N2c / N3c): the agent starts with the level 1 passages, as in N1,
+        # and can still call every tool (including search_rules) afterwards
+        found = retriever.search(question, k=config.TOP_K, rerank=rerank)
+        for i, p in enumerate(found, start=1):
+            cited[i] = p
+        msgs[1]["content"] = f"SRD passages:\n\n{format_passages(found)}\n\nQuestion: {question}"
 
     def run_tool(name, args):
         if name == "search_rules":
@@ -98,7 +113,7 @@ def agent(question, seed, rerank=False, confirm=_always_yes, on_step=None, **_):
     answer = ""
     for step in range(config.MAX_STEPS + 1):
         # last round: no tools offered, so the model has to answer
-        tools = SCHEMAS if step < config.MAX_STEPS else None
+        tools = schemas if step < config.MAX_STEPS else None
         msg = llm.chat(msgs, seed + step, usage, tools=tools)
         calls = msg.get("tool_calls") or []
         msgs.append({"role": "assistant", "content": msg.get("content", ""), "tool_calls": calls})
@@ -133,3 +148,6 @@ def level3(question, seed, **kw):
 
 
 LEVELS = {0: level0, 1: level1, 2: level2, 3: level3}
+
+# variants of a level, selected with run.py --tag (one change each)
+VARIANTS = {"searchfirst": {"search_first": True}, "context": {"initial_search": True}}

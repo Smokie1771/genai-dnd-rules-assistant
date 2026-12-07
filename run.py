@@ -14,7 +14,7 @@ import zlib
 
 from src import config
 from src.check_testset import load_testset
-from src.levels import LEVELS
+from src.levels import LEVELS, VARIANTS
 
 
 def case_seed(trial_seed, case_id):
@@ -44,7 +44,8 @@ def run_level(level, cases, seeds, tag=""):
                     _log.append({"action": desc, "confirmed": ok})
                     return ok
 
-                out = fn(case["question"], case_seed(trial_seed, case["id"]), confirm=confirm)
+                out = fn(case["question"], case_seed(trial_seed, case["id"]), confirm=confirm,
+                         **VARIANTS.get(tag, {}))
                 out["confirmations"] = confirm_log
                 row = {"run": name, "level": level, "tag": tag, "trial_seed": trial_seed,
                        "date": dt.datetime.now().isoformat(timespec="seconds"),

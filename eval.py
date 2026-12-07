@@ -23,7 +23,10 @@ from src.grading import grade, abstained, evidence_found
 
 REPORT = config.ROOT / "report"
 JUDGE_CACHE = config.RUNS / "judge_cache.json"
-LEVEL_NAMES = {0: "N0 LLM seul", 1: "N1 RAG", 2: "N2 Agent", 3: "N3 Agent + rerank"}
+LEVEL_NAMES = {"N0": "N0 LLM seul", "N1": "N1 RAG", "N2": "N2 Agent", "N3": "N3 Agent + rerank",
+               "N2b": "N2b Agent, description d'outil", "N3b": "N3b N2b + rerank",
+               "N2c": "N2c Agent + passages N1", "N3c": "N3c N2c + rerank"}
+TAG_SUFFIX = {"": "", "searchfirst": "b", "context": "c"}
 
 JUDGE_PROMPT = """You check whether an answer about D&D rules is supported by source passages.
 
@@ -38,7 +41,7 @@ Ignore style, citations and dice results. Reply with exactly one word: YES or NO
 
 
 # --------------------------------------------------------------------- loading
-def load_runs(include_tags=("",)):
+def load_runs(include_tags=tuple(TAG_SUFFIX)):
     rows = []
     for path in sorted(config.RUNS.glob("L*_seed*.jsonl")):
         with open(path, encoding="utf-8") as f:
@@ -76,7 +79,8 @@ def grade_all(rows, cases, use_judge):
         if use_judge and r["level"] >= 1 and case["type"] == "doc" and out["passages"] and not g["abstained"]:
             g["faithful"] = int(judge_faithful(out["answer"], out["passages"], cache))
         graded.append({
-            "run": r["run"], "level": r["level"], "tag": r.get("tag", ""), "trial_seed": r["trial_seed"],
+            "run": r["run"], "key": f"N{r['level']}{TAG_SUFFIX[r.get('tag', '')]}",
+            "level": r["level"], "tag": r.get("tag", ""), "trial_seed": r["trial_seed"],
             "date": r["date"], "model": r["model"], "case_id": case["id"], "type": case["type"],
             "llm_calls": out["llm_calls"], "tokens": out["prompt_tokens"] + out["completion_tokens"],
             "prompt_tokens": out["prompt_tokens"], "completion_tokens": out["completion_tokens"],
@@ -100,7 +104,7 @@ def run_metrics(df):
     for run, d in df.groupby("run", sort=False):
         typ = lambda t: d[d["type"] == t]
         out.append({
-            "run": run, "level": int(d["level"].iloc[0]), "tag": d["tag"].iloc[0],
+            "run": run, "key": d["key"].iloc[0], "level": int(d["level"].iloc[0]), "tag": d["tag"].iloc[0],
             "trial_seed": int(d["trial_seed"].iloc[0]), "date": d["date"].min(), "model": d["model"].iloc[0],
             "n_cases": len(d),
             "accuracy_all": mean(d["correct"]),
@@ -121,9 +125,9 @@ def run_metrics(df):
     return pd.DataFrame(out)
 
 
-def pass_k(df, level, types=None):
+def pass_k(df, key, types=None):
     """pass^k: share of cases that succeed in every one of the k trials."""
-    d = df[df["level"] == level]
+    d = df[df["key"] == key]
     if types:
         d = d[d["type"].isin(types)]
     per_case = d.groupby("case_id")["task_success"].agg(["sum", "count"])
@@ -156,58 +160,68 @@ def fmt(x, pct=True):
     return f"{100 * x:.0f} %" if pct else f"{x:.0f}"
 
 
+def keys_present(runs):
+    return [k for k in LEVEL_NAMES if k in set(runs["key"])]
+
+
 def level_table(df, runs):
-    lines = ["| Mesure | " + " | ".join(LEVEL_NAMES[l] for l in range(4)) + " |",
-             "|---|" + "---|" * 4]
+    keys = keys_present(runs)
+    lines = ["| Mesure | " + " | ".join(LEVEL_NAMES[k] for k in keys) + " |",
+             "|---|" + "---|" * len(keys)]
     spec = [
-        ("Exactitude (40 cas)", "accuracy_all", True),
-        ("Exactitude, 20 cas documentés", "accuracy_doc", True),
-        ("Exactitude, 10 cas multi-étapes", "accuracy_multi", True),
-        ("Abstention correcte (5 sans réponse)", "abstention_noanswer", True),
-        ("Fausse abstention (30 cas avec réponse)", "false_abstention_doc_multi", True),
-        ("Demande de précision (5 ambigus)", "clarification_ambiguous", True),
-        ("Recall@5 des passages", "recall_at_5", True),
-        ("Citations correctes", "citations_correct", True),
-        ("Fidélité (juge LLM, cas documentés)", "faithfulness", True),
-        ("Réussite de la tâche, 10 multi-étapes", "task_success_multi", True),
+        ("Exactitude (40 cas)", "accuracy_all"),
+        ("Exactitude, 20 cas documentés", "accuracy_doc"),
+        ("Exactitude, 10 cas multi-étapes", "accuracy_multi"),
+        ("Abstention correcte (5 sans réponse)", "abstention_noanswer"),
+        ("Fausse abstention (30 cas avec réponse)", "false_abstention_doc_multi"),
+        ("Demande de précision (5 ambigus)", "clarification_ambiguous"),
+        ("Recall@5 des passages", "recall_at_5"),
+        ("Citations correctes", "citations_correct"),
+        ("Fidélité (juge LLM, cas documentés)", "faithfulness"),
+        ("Réussite de la tâche, 10 multi-étapes", "task_success_multi"),
     ]
-    for label, col, pct in spec:
+    for label, col in spec:
         cells = []
-        for l in range(4):
-            v = runs[runs["level"] == l][col].dropna()
-            if len(v) == 0 or l == 0 and col in ("recall_at_5", "citations_correct", "faithfulness"):
+        for k in keys:
+            v = runs[runs["key"] == k][col].dropna()
+            if len(v) == 0 or k == "N0" and col in ("recall_at_5", "citations_correct", "faithfulness"):
                 cells.append("-")
                 continue
-            sd = st.pstdev(v) if len(v) > 1 else 0
+            sd = float(v.std(ddof=0)) if len(v) > 1 else 0
             cells.append(f"{100 * v.mean():.0f} % (±{100 * sd:.0f})")
         lines.append(f"| {label} | " + " | ".join(cells) + " |")
-    cells = []
-    for l in range(4):
-        cells.append(f"{100 * pass_k(df, l, ['multi']):.0f} %")
-    lines.append("| pass^3, 10 multi-étapes | " + " | ".join(cells) + " |")
-    cells = [f"{100 * pass_k(df, l):.0f} %" for l in range(4)]
-    lines.append("| pass^3, 40 cas | " + " | ".join(cells) + " |")
+    lines.append("| pass^3, 10 multi-étapes | " + " | ".join(f"{100 * pass_k(df, k, ['multi']):.0f} %" for k in keys) + " |")
+    lines.append("| pass^3, 40 cas | " + " | ".join(f"{100 * pass_k(df, k):.0f} %" for k in keys) + " |")
     for label, col, f in [("Tokens par demande", "tokens_per_request", "{:.0f}"),
                           ("Appels LLM par demande", "llm_calls_per_request", "{:.1f}"),
                           ("Latence par demande (s)", "latency_s_per_request", "{:.1f}")]:
-        cells = [f.format(runs[runs["level"] == l][col].mean()) for l in range(4)]
+        cells = [f.format(runs[runs["key"] == k][col].mean()) for k in keys]
         lines.append(f"| {label} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
 
+PAIRS = [("N0", "N1"), ("N1", "N2"), ("N2", "N3"), ("N0", "N3"), ("N2", "N2b"), ("N1", "N2c"), ("N2c", "N3c"),
+         ("N0", "N3c")]
+
+
 def case_by_case(df):
-    per = df.groupby(["case_id", "type", "level"])["task_success"].sum().unstack("level").fillna(0).astype(int)
+    per = df.groupby(["case_id", "type", "key"])["task_success"].sum().unstack("key").fillna(0).astype(int)
+    per = per[[k for k in LEVEL_NAMES if k in per.columns]]
     lines = ["| Passage | Cas améliorés | Cas dégradés | Inchangés |", "|---|---|---|---|"]
     details = []
-    for a, b in [(0, 1), (1, 2), (2, 3), (0, 3)]:
+    for a, b in PAIRS:
         if a not in per or b not in per:
             continue
         up = per[per[b] > per[a]].index.get_level_values(0).tolist()
         down = per[per[b] < per[a]].index.get_level_values(0).tolist()
         same = len(per) - len(up) - len(down)
-        lines.append(f"| N{a} → N{b} | {len(up)} | {len(down)} | {same} |")
-        details.append(f"- N{a} → N{b} : améliorés {', '.join(up) or 'aucun'} ; dégradés {', '.join(down) or 'aucun'}")
+        lines.append(f"| {a} → {b} | {len(up)} | {len(down)} | {same} |")
+        details.append(f"- {a} → {b} : améliorés {', '.join(up) or 'aucun'} ; dégradés {', '.join(down) or 'aucun'}")
     return per, "\n".join(lines) + "\n\n" + "\n".join(details)
+
+
+COLORS = {"N0": "#9aa5b1", "N1": "#3e7cb1", "N2": "#e07a2f", "N3": "#f2b880", "N2b": "#c9a227", "N3b": "#e6d48a",
+          "N2c": "#5a9e6f", "N3c": "#a8d5b5"}
 
 
 def figure(runs):
@@ -217,23 +231,23 @@ def figure(runs):
     metrics = [("accuracy_doc", "Exactitude\n(documentés)"), ("accuracy_multi", "Exactitude\n(multi-étapes)"),
                ("abstention_noanswer", "Abstention\ncorrecte"), ("clarification_ambiguous", "Demande de\nprécision"),
                ("task_success_multi", "Réussite tâche\n(multi-étapes)")]
-    colors = ["#9aa5b1", "#3e7cb1", "#e07a2f", "#5a9e6f"]
-    fig, ax = plt.subplots(figsize=(8, 3.1), dpi=200)
-    w = 0.2
-    for l in range(4):
-        r = runs[runs["level"] == l]
+    keys = keys_present(runs)
+    fig, ax = plt.subplots(figsize=(8, 3.0), dpi=200)
+    w = 0.8 / len(keys)
+    for j, k in enumerate(keys):
+        r = runs[runs["key"] == k]
         vals = [100 * r[m].mean() for m, _ in metrics]
-        errs = [100 * (st.pstdev(r[m]) if len(r) > 1 else 0) for m, _ in metrics]
-        xs = [i + (l - 1.5) * w for i in range(len(metrics))]
-        ax.bar(xs, vals, w, yerr=errs, capsize=2, label=LEVEL_NAMES[l], color=colors[l],
-               error_kw={"elinewidth": 0.7})
+        errs = [100 * (float(r[m].std(ddof=0)) if len(r) > 1 else 0) for m, _ in metrics]
+        xs = [i + (j - (len(keys) - 1) / 2) * w for i in range(len(metrics))]
+        ax.bar(xs, vals, w, yerr=errs, capsize=1.5, label=LEVEL_NAMES[k], color=COLORS[k],
+               error_kw={"elinewidth": 0.6})
     ax.set_xticks(range(len(metrics)))
     ax.set_xticklabels([m[1] for m in metrics], fontsize=8)
     ax.set_ylabel("% (moyenne sur 3 essais)", fontsize=8)
     ax.set_ylim(0, 105)
     ax.tick_params(axis="y", labelsize=8)
     ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(fontsize=7, ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.13), frameon=False)
+    ax.legend(fontsize=6.5, ncol=3, loc="upper center", bbox_to_anchor=(0.5, 1.2), frameon=False)
     fig.tight_layout()
     fig.savefig(REPORT / "fig_levels.png")
 
@@ -255,20 +269,22 @@ def main():
     per.to_csv(REPORT / "per_case.csv")
 
     parts = ["## Résultats par niveau (moyenne sur 3 essais, ± écart-type)\n", level_table(df, runs),
-             "\n\n## Comparaison cas par cas (réussites sur 3 essais)\n", cbc]
+             "\n\n## Comparaison cas par cas (réussite de la tâche, sur 3 essais)\n", cbc]
     if not args.no_retrieval:
         ab = retrieval_ablation(cases)
         parts += ["\n\n## Recherche seule : Recall@k sur les cas avec passages attendus\n",
                   "| Variante | Recall@1 | Recall@5 |", "|---|---|---|"]
         parts += [f"| {v} | {100 * r[1]:.0f} % | {100 * r[5]:.0f} % |" for v, r in ab.iterrows()]
-    # agent behaviour: did it search at all?
     ag = df[df["level"] >= 2]
     if len(ag):
-        parts += ["\n\n## Comportement de l'agent\n", "| Niveau | Cas où l'agent a cherché dans le SRD | Outils par demande |",
-                  "|---|---|---|"]
-        for l in (2, 3):
-            d = ag[ag["level"] == l]
-            parts.append(f"| N{l} | {100 * d['searched'].mean():.0f} % | {d['n_tools'].mean():.1f} |")
+        parts += ["\n\n## Comportement de l'agent\n",
+                  "| Niveau | A cherché dans le SRD (cas documentés) | A cherché (tous cas) | Outils par demande |",
+                  "|---|---|---|---|"]
+        for k in [k for k in ("N2", "N3", "N2b", "N3b", "N2c", "N3c") if k in set(ag["key"])]:
+            d = ag[ag["key"] == k]
+            dd = d[d["type"] == "doc"]
+            parts.append(f"| {k} | {100 * dd['searched'].mean():.0f} % | {100 * d['searched'].mean():.0f} % | "
+                         f"{d['n_tools'].mean():.1f} |")
     (REPORT / "results.md").write_text("\n".join(parts) + "\n", encoding="utf-8")
     figure(runs)
     print("\n".join(parts))

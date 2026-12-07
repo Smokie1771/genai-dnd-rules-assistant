@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 data/index/
-report/*.png
 fiche_theme.html
 Projet_IA_Generative_DATAIA_app.pdf
+runs/_*.log
+report/per_trial.csv

@@ -15,6 +15,27 @@ mesuré avec le même protocole à chaque niveau :
 Écrits sans framework : BM25 ([src/bm25.py](src/bm25.py)), fusion RRF
 ([src/retrieval.py](src/retrieval.py)), boucle d'agent ([src/levels.py](src/levels.py)).
 
+Après lecture des erreurs de N2 (l'agent n'appelle presque jamais la recherche), deux
+variantes du niveau 2 ont été ajoutées, chacune avec un seul changement :
+
+| Variante | Changement | Option |
+|---|---|---|
+| N2b | description de l'outil de recherche plus directive | `--tag searchfirst` |
+| N2c / N3c | l'agent reçoit d'entrée les 5 passages du niveau 1, puis peut utiliser les outils (N2c = N1 + outils) | `--tag context` |
+
+## Résultats (3 essais, détail dans [report/results.md](report/results.md))
+
+| | N0 | N1 | N2 | N3 | N2c | N3c |
+|---|---|---|---|---|---|---|
+| Exactitude, 40 cas | 38 % | 66 % | 36 % | 36 % | 77 % | **79 %** |
+| Exactitude, 20 cas documentés | 40 % | **85 %** | 20 % | 20 % | **85 %** | 83 % |
+| Réussite de la tâche, 10 multi-étapes | 3 % | 3 % | 43 % | 43 % | 50 % | **63 %** |
+| Abstention correcte, 5 sans réponse | 40 % | **100 %** | 60 % | 60 % | **100 %** | **100 %** |
+| Recall@5 | - | 89 % | 6 % | 10 % | 89 % | **93 %** |
+| pass^3, 40 cas | 25 % | 57 % | 22 % | 22 % | **72 %** | 65 % |
+
+Rapport : [report/Reshotkin_GenAI_Rapport.pdf](report/Reshotkin_GenAI_Rapport.pdf).
+
 ## Tout relancer
 
 Prérequis : Python 3.12, [Ollama](https://ollama.com) (Windows, macOS ou Linux).
@@ -30,8 +51,11 @@ ollama pull qwen2.5:7b              # 4,7 Go, licence Apache 2.0
 python -m src.ingest                # PDF du SRD -> data/chunks.jsonl (2 106 passages)
 python -m src.check_testset         # vérifie le jeu de test (preuves présentes dans le corpus)
 python run.py --all                 # 4 niveaux x 40 cas x 3 graines -> runs/*.jsonl  (~35 min sur RTX 5090)
-python eval.py                      # recalcule chaque chiffre du rapport
-python demo.py "What does the grappled condition do?"   # même question aux 4 niveaux
+python run.py --level 2 --tag searchfirst                  # variante N2b
+python run.py --level 2 --tag context                      # variante N2c
+python run.py --level 3 --tag context                      # variante N3c (système final)
+python eval.py                      # recalcule chaque chiffre du rapport (results.csv, report/)
+python demo.py "What does the grappled condition do?"   # même question aux 4 niveaux (N2c/N3c par défaut)
 ```
 
 `run.py` reprend là où il s'est arrêté (les cas déjà présents dans `runs/` sont sautés).
@@ -66,6 +90,7 @@ report/                    tableaux, figure et rapport
   Recall@5 par présence des extraits attendus dans les passages, citations correctes,
   réussite de la tâche (réponse juste et modifications de fiche attendues, ni plus ni moins).
   La fidélité est jugée par le même LLM à température 0 (résultats mis en cache dans `runs/judge_cache.json`).
+- **Fidélité** : `eval.py` réutilise les jugements en cache ; supprimer `runs/judge_cache.json` pour les refaire.
 - **Utilisateur simulé** : quand l'agent demande une confirmation, la réponse est celle du cas
   (`"confirm"`, oui par défaut ; le cas M10 refuse).
 
