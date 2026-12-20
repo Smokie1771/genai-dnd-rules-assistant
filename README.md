@@ -5,12 +5,12 @@ Projet d'IA générative (parcours Texte), Alexander Reshotkin, ING5 Data & IA.
 Un assistant de règles pour Donjons et Dragons 5e, construit en quatre niveaux et
 mesuré avec le même protocole à chaque niveau :
 
-| Niveau | Ce qui change par rapport au précédent |
-|---|---|
-| 0 · LLM seul | Qwen2.5-7B-Instruct (local, Ollama), prompt système commun, ni documents ni outils |
-| 1 · RAG | + recherche hybride BM25 + embeddings, fusion RRF, passages numérotés et cités |
-| 2 · Agent | + boucle d'agent avec 6 outils (recherche du niveau 1, dés, fiches, attaque, PV, emplacements de sorts), confirmation avant toute action irréversible |
-| 3 · Extension | + reranking des 20 candidats par un cross-encoder dans l'outil de recherche |
+| Niveau         | Ce qui change par rapport au précédent                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0 · LLM seul  | Qwen2.5-7B-Instruct (local, Ollama), prompt système commun, ni documents ni outils                                                                     |
+| 1 · RAG       | + recherche hybride BM25 + embeddings, fusion RRF, passages numérotés et cités                                                                       |
+| 2 · Agent     | + boucle d'agent avec 6 outils (recherche du niveau 1, dés, fiches, attaque, PV, emplacements de sorts), confirmation avant toute action irréversible |
+| 3 · Extension | + reranking des 20 candidats par un cross-encoder dans l'outil de recherche                                                                             |
 
 Écrits sans framework : BM25 ([src/bm25.py](src/bm25.py)), fusion RRF
 ([src/retrieval.py](src/retrieval.py)), boucle d'agent ([src/levels.py](src/levels.py)).
@@ -18,21 +18,21 @@ mesuré avec le même protocole à chaque niveau :
 Après lecture des erreurs de N2 (l'agent n'appelle presque jamais la recherche), deux
 variantes du niveau 2 ont été ajoutées, chacune avec un seul changement :
 
-| Variante | Changement | Option |
-|---|---|---|
-| N2b | description de l'outil de recherche plus directive | `--tag searchfirst` |
-| N2c / N3c | l'agent reçoit d'entrée les 5 passages du niveau 1, puis peut utiliser les outils (N2c = N1 + outils) | `--tag context` |
+| Variante  | Changement                                                                                              | Option                |
+| --------- | ------------------------------------------------------------------------------------------------------- | --------------------- |
+| N2b       | description de l'outil de recherche plus directive                                                      | `--tag searchfirst` |
+| N2c / N3c | l'agent reçoit d'entrée les 5 passages du niveau 1, puis peut utiliser les outils (N2c = N1 + outils) | `--tag context`     |
 
 ## Résultats (3 essais, détail dans [report/results.md](report/results.md))
 
-| | N0 | N1 | N2 | N3 | N2c | N3c |
-|---|---|---|---|---|---|---|
-| Exactitude, 40 cas | 38 % | 66 % | 36 % | 36 % | 77 % | **79 %** |
-| Exactitude, 20 cas documentés | 40 % | **85 %** | 20 % | 20 % | **85 %** | 83 % |
-| Réussite de la tâche, 10 multi-étapes | 3 % | 3 % | 43 % | 43 % | 50 % | **63 %** |
-| Abstention correcte, 5 sans réponse | 40 % | **100 %** | 60 % | 60 % | **100 %** | **100 %** |
-| Recall@5 | - | 89 % | 6 % | 10 % | 89 % | **93 %** |
-| pass^3, 40 cas | 25 % | 57 % | 22 % | 22 % | **72 %** | 65 % |
+|                                          | N0   | N1              | N2   | N3   | N2c             | N3c             |
+| ---------------------------------------- | ---- | --------------- | ---- | ---- | --------------- | --------------- |
+| Exactitude, 40 cas                       | 38 % | 66 %            | 36 % | 36 % | 77 %            | **79 %**  |
+| Exactitude, 20 cas documentés           | 40 % | **85 %**  | 20 % | 20 % | **85 %**  | 83 %            |
+| Réussite de la tâche, 10 multi-étapes | 3 %  | 3 %             | 43 % | 43 % | 50 %            | **63 %**  |
+| Abstention correcte, 5 sans réponse     | 40 % | **100 %** | 60 % | 60 % | **100 %** | **100 %** |
+| Recall@5                                 | -    | 89 %            | 6 %  | 10 % | 89 %            | **93 %**  |
+| pass^3, 40 cas                           | 25 % | 57 %            | 22 % | 22 % | **72 %**  | 65 %            |
 
 Rapport : [report/Reshotkin_GenAI_Rapport.pdf](report/Reshotkin_GenAI_Rapport.pdf).
 
